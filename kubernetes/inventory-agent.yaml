@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-agent
+  namespace: ai-boutique
+  labels:
+    app: inventory-agent
+    component: ai-agent
+    version: "1.0"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: inventory-agent
+  template:
+    metadata:
+      labels:
+        app: inventory-agent
+        component: ai-agent
+        version: "1.0"
+    spec:
+      containers:
+      - name: inventory-agent
+        image: gcr.io/YOUR_PROJECT_ID/inventory-agent:latest
+        ports:
+        - containerPort: 8002
+          name: http
+        env:
+        - name: NODE_ENV
+          value: "production"
+        - name: PORT
+          value: "8002"
+        - name: AGENT_TYPE
+          value: "inventory-intelligence"
+        - name: MCP_SERVER_URL
+          value: "http://mcp-server-service:8080"
+        - name: REDIS_URL
+          value: "redis://redis-service:6379"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8002
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8002
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1001
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-agent-service
+  namespace: ai-boutique
+  labels:
+    app: inventory-agent
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8002
+    targetPort: 8002
+    protocol: TCP
+    name: http
+  selector:
+    app: inventory-agent
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: inventory-agent-hpa
+  namespace: ai-boutique
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: inventory-agent
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70

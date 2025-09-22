@@ -1,0 +1,143 @@
+version: '3.8'
+
+services:
+  # Main AI-Enhanced Boutique Application
+  ai-boutique:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - GOOGLE_AI_API_KEY=${GOOGLE_AI_API_KEY:-demo-key}
+      - MCP_SERVER_URL=http://mcp-server:8080
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+      - mcp-server
+    volumes:
+      - .:/app
+      - /app/node_modules
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.js"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # MCP (Model Context Protocol) Server
+  mcp-server:
+    build: .
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    environment:
+      - NODE_ENV=development
+      - PORT=8080
+      - WS_PORT=8081
+      - SERVER_TYPE=mcp-protocol
+    command: ["node", "-r", "dotenv/config", "services/mcp-server.js"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis for caching and session storage
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Shopping Assistant Agent (Standalone service)
+  shopping-assistant:
+    build: .
+    ports:
+      - "8001:8001"
+    environment:
+      - NODE_ENV=development
+      - PORT=8001
+      - AGENT_TYPE=shopping-assistant
+      - GOOGLE_AI_API_KEY=${GOOGLE_AI_API_KEY:-demo-key}
+      - MCP_SERVER_URL=http://mcp-server:8080
+    command: ["node", "-r", "dotenv/config", "agents/shopping-assistant-service.js"]
+    depends_on:
+      - mcp-server
+      - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Inventory Intelligence Agent
+  inventory-agent:
+    build: .
+    ports:
+      - "8002:8002"
+    environment:
+      - NODE_ENV=development
+      - PORT=8002
+      - AGENT_TYPE=inventory-intelligence
+      - MCP_SERVER_URL=http://mcp-server:8080
+      - REDIS_URL=redis://redis:6379
+    command: ["node", "-r", "dotenv/config", "agents/inventory-agent-service.js"]
+    depends_on:
+      - mcp-server
+      - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Customer Insights Agent
+  customer-insights:
+    build: .
+    ports:
+      - "8003:8003"
+    environment:
+      - NODE_ENV=development
+      - PORT=8003
+      - AGENT_TYPE=customer-insights
+      - MCP_SERVER_URL=http://mcp-server:8080
+      - REDIS_URL=redis://redis:6379
+    command: ["node", "-r", "dotenv/config", "agents/customer-insights-service.js"]
+    depends_on:
+      - mcp-server
+      - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # NGINX Load Balancer (for production-like setup)
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - ai-boutique
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ai-boutique-network
+    driver: bridge
+
+volumes:
+  redis_data:
